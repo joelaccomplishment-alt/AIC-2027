@@ -110,6 +110,7 @@
       <a class="btnlink" href="https://docs.google.com/spreadsheets/d/1h5G1XOkn5LPSkxT3Z1qxwLU0IUJ52eHgDsAvHZqLXME/edit" target="_blank" rel="noopener">Google Sheet</a>
       <a class="btnlink" href="https://github.com/joelaccomplishment-alt/AIC-2027/blob/main/index.html" target="_blank" rel="noopener">GitHub</a>
       <a class="btnlink" href="https://script.google.com/u/0/home/projects/1bETYpKWqtpa3EdxZ1aeGY8TIQZO9kmun2MS6QI5J7EuyQFmwaZOwuXi2/edit" target="_blank" rel="noopener">Apps Script</a>
+      <a class="btnlink" href="https://eu.kobotoolbox.org/#/forms/aA3AEor7uBSQ7ojK2azkw2/settings/media" target="_blank" rel="noopener">I-upload ang farmers.csv sa Kobo</a>
       <button class="light" onclick="load(true)" id="refBtn">I-refresh</button>
     </div>
   </header>
@@ -732,6 +733,8 @@ function txRender() {
 }
 
 load();
+// Direktang link sa pag-download: ...?download=csv  (kusang magda-download ng farmers.csv pagbukas ng page)
+if (new URLSearchParams(location.search).get('download') === 'csv') { setTimeout(downloadCsv, 600); }
 </script>
 </body>
 </html>
