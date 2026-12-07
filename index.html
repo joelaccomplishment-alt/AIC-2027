@@ -543,11 +543,16 @@ async function downloadCsv() {
   d.farmersList.forEach(f => { (by[f.barangay] = by[f.barangay] || []).push(f); });
   const brgys = Object.keys(by).concat((d.byBarangay || []).map(b => b.barangay))
     .filter((b, i, a) => a.indexOf(b) === i).sort();
-  const lines = ['name,label,barangay,purok'];
+  const lines = ['name,label,barangay,key,breeder,fattener,native,balance,purok'];
   brgys.forEach(b => {
     (by[b] || []).slice().sort((x, y) => x.name.localeCompare(y.name))
-      .forEach(f => lines.push([f.name, f.name, b, f.purok].map(esc).join(',')));
-    lines.push([NOT, NOT, b, ''].map(esc).join(','));   // huling opsyon sa bawat barangay
+      .forEach(f => {
+        const bal = f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native;
+        // label = lumalabas sa paghahanap sa Kobo (may balance na); name = payak na pangalan para tumugma sa Database
+        const label = f.name + '  |  BALANCE: ' + bal + ' (B' + f.breeder + ' F' + f.fattener + ' N' + f.native + ')';
+        lines.push([f.name, label, b, b + '|' + f.name, f.breeder, f.fattener, f.native, bal, f.purok].map(esc).join(','));
+      });
+    lines.push([NOT, NOT, b, b + '|' + NOT, '', '', '', '', ''].map(esc).join(','));   // huling opsyon sa bawat barangay
   });
   const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
