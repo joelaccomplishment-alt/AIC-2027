@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html>
 <head>
-<base target="_top">
 <meta charset="utf-8">
+<title>Animal Inspection Certificate Dashboard</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
@@ -82,22 +82,37 @@
 </div>
 
 <script>
+// PALITAN ITO ng /exec URL ng Web App (Deploy > Manage deployments)
+const API_URL = 'https://script.google.com/macros/s/AKfycby0NcT_popfWFBke2Rwi43mpsRFb-N6T4-8DaCut5W1-EQ69mEZ8pP7jzvw-aOGxB5T/exec';
+
 let PASS = '', charts = {};
 const $ = id => document.getElementById(id);
+
+// text/plain para walang CORS preflight sa Apps Script
+async function api(body) {
+  if (!API_URL || API_URL.indexOf('PALITAN') === 0) throw new Error('Wala pang API_URL sa index.html.');
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'May error.');
+  return j.data;
+}
 
 function load(isRefresh) {
   if (!isRefresh) PASS = $('pass').value;
   $('err').textContent = '';
   const btn = isRefresh ? $('refBtn') : $('loginBtn');
   btn.disabled = true;
-  google.script.run
-    .withSuccessHandler(d => { btn.disabled = false; render(d); })
-    .withFailureHandler(e => {
+  api({ action: 'data', pass: PASS })
+    .then(d => { btn.disabled = false; render(d); })
+    .catch(e => {
       btn.disabled = false;
       const m = String(e.message || e).replace(/^Error:\s*/, '');
       if (isRefresh) alert(m); else $('err').textContent = m;
-    })
-    .getDashboardData(PASS);
+    });
 }
 
 function kpi(label, val, bad) {
@@ -172,10 +187,9 @@ function ask(summary) {
   if (!summary && !q) return;
   $('aiOut').textContent = 'Nag-iisip ang AI...';
   $('askBtn').disabled = true;
-  google.script.run
-    .withSuccessHandler(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
-    .withFailureHandler(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); })
-    .askAI(PASS, q);
+  api({ action: 'ask', pass: PASS, question: q })
+    .then(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
+    .catch(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); });
 }
 </script>
 </body>
