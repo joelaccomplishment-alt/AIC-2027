@@ -45,10 +45,9 @@
 
 <div id="login">
   <h2 style="margin:0;color:var(--g)">Animal Inspection Certificate</h2>
-  <p style="color:var(--mut);font-size:13px">Ilagay ang passcode para makita ang dashboard.</p>
-  <input type="password" id="pass" placeholder="Passcode" onkeydown="if(event.key==='Enter')load()">
-  <button onclick="load()" id="loginBtn" style="width:100%">Pumasok</button>
+  <p id="loadMsg" style="color:var(--mut);font-size:13px">Naglo-load ng datos...</p>
   <div id="err"></div>
+  <button onclick="load()" id="loginBtn" style="width:100%;margin-top:10px">Subukan ulit</button>
 </div>
 
 <div id="app">
@@ -102,11 +101,10 @@ async function api(body) {
 }
 
 function load(isRefresh) {
-  if (!isRefresh) PASS = $('pass').value;
-  $('err').textContent = '';
+    $('err').textContent = '';
   const btn = isRefresh ? $('refBtn') : $('loginBtn');
   btn.disabled = true;
-  api({ action: 'data', pass: PASS })
+  api({ action: 'data' })
     .then(d => { btn.disabled = false; render(d); })
     .catch(e => {
       btn.disabled = false;
@@ -187,10 +185,11 @@ function ask(summary) {
   if (!summary && !q) return;
   $('aiOut').textContent = 'Nag-iisip ang AI...';
   $('askBtn').disabled = true;
-  api({ action: 'ask', pass: PASS, question: q })
+  api({ action: 'ask', question: q })
     .then(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
     .catch(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); });
 }
+load();
 </script>
 </body>
 </html>
