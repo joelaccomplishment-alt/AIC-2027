@@ -87,6 +87,8 @@
       <button class="light" style="border:1px solid var(--g)" onclick="closeModal()">Isara</button>
     </div>
     <p class="muted" id="mSub" style="margin:8px 0"></p>
+    <div id="mLock" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0"></div>
+    <div id="mMsg" style="font-size:13px;min-height:18px;margin-bottom:6px"></div>
     <div class="scroll"><table id="tModal"></table></div>
   </div>
 </div>
@@ -188,7 +190,7 @@ function load(isRefresh) {
     $('err').textContent = '';
   const btn = isRefresh ? $('refBtn') : $('loginBtn');
   btn.disabled = true;
-  api({ action: 'data' })
+  return api({ action: 'data' })
     .then(d => { btn.disabled = false; render(d); })
     .catch(e => {
       btn.disabled = false;
@@ -415,17 +417,52 @@ window.addEventListener('afterprint', () => document.body.classList.remove('prin
 function closeModal() { $('modal').style.display = 'none'; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
+let CUR_BRGY = '';
+function mMsg(t, ok) { const e = $('mMsg'); e.style.color = ok ? 'var(--g)' : 'var(--red)'; e.textContent = t || ''; }
+function mkBtn(txt, cls) { const b = document.createElement('button'); b.textContent = txt; b.className = 'sm ' + (cls || ''); return b; }
+
+function mLockBar() {
+  const bar = $('mLock'); bar.innerHTML = '';
+  if (EDIT_PASS) {
+    const s = document.createElement('span'); s.className = 'muted'; s.textContent = 'Naka-unlock ang pag-edit.'; bar.appendChild(s);
+    const b = mkBtn('I-lock', 'light'); b.style.border = '1px solid var(--g)'; b.onclick = () => { invLogout(); showBrgy(CUR_BRGY); };
+    bar.appendChild(b);
+  } else {
+    const i = document.createElement('input'); i.type = 'password'; i.id = 'mPass'; i.placeholder = 'Passcode para mag-edit o magbura';
+    i.style.cssText = 'padding:7px;border:1px solid #bcc9c2;border-radius:6px;min-width:220px';
+    i.onkeydown = e => { if (e.key === 'Enter') mUnlock(); };
+    const b = mkBtn('I-unlock'); b.onclick = mUnlock;
+    bar.appendChild(i); bar.appendChild(b);
+  }
+}
+
+function mUnlock() {
+  const p = $('mPass').value;
+  if (!p) return;
+  mMsg('Sinusuri ang passcode...', true);
+  api({ action: 'inv_list', pass: p }).then(d => {
+    EDIT_PASS = p; INV = d.rows; BRGYS = d.barangays;
+    showBrgy(CUR_BRGY); mMsg('Naka-unlock na. Puwede nang mag-edit o magbura.', true);
+  }).catch(e => mMsg(clean(e)));
+}
+
+// pagkatapos ng edit/delete: i-refresh ang listahan at ang buong dashboard nang kusa
+function mRefresh(msg) {
+  return invReload().then(() => load(true)).then(() => { showBrgy(CUR_BRGY); mMsg(msg, true); });
+}
+
 function showBrgy(name) {
   if (!DATA) return;
+  CUR_BRGY = name;
   $('mTitle').textContent = 'Barangay ' + name;
+  $('modal').style.display = 'flex';
+  const t = $('tModal'); t.innerHTML = '';
   if (!DATA.farmersList) {
     $('mSub').textContent = 'Wala pang listahan ng farmer. I-deploy ang pinakabagong Code.gs (New version).';
-    $('tModal').innerHTML = '';
-    $('modal').style.display = 'flex';
-    return;
+    $('mLock').innerHTML = ''; return;
   }
   const rows = DATA.farmersList.filter(f => f.barangay === name)
-    .map(f => ({ name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener, native: f.native,
+    .map(f => ({ row: f.row, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener, native: f.native,
       total: f.breeder + f.fattener + f.native }))
     .sort((x, y) => y.total - x.total || x.name.localeCompare(y.name));
   const sum = rows.reduce((s, r) => s + r.total, 0);
@@ -433,9 +470,53 @@ function showBrgy(name) {
   $('mSub').textContent = rows.length
     ? rows.length + ' farmer; ' + withHogs + ' ang may baboy; ' + sum + ' ulo ang natitira.'
     : 'Wala pang farmer sa barangay na ito sa Database.';
-  fillTable('tModal', rows, ['name', 'purok', 'breeder', 'fattener', 'native', 'total'],
-    ['Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan']);
-  $('modal').style.display = 'flex';
+  mLockBar();
+
+  const canEdit = !!EDIT_PASS && rows.every(r => r.row);
+  const hr = t.insertRow();
+  ['Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan'].concat(canEdit ? [''] : []).forEach(x => {
+    const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+
+  rows.forEach(item => {
+    const tr = t.insertRow();
+    const view = () => {
+      tr.innerHTML = '';
+      [item.name, item.purok, item.breeder, item.fattener, item.native, item.total].forEach(v => { tr.insertCell().textContent = v; });
+      if (!canEdit) return;
+      const act = tr.insertCell();
+      const eb = mkBtn('I-edit'), db = mkBtn('Burahin', 'del'); db.style.marginLeft = '6px';
+      eb.onclick = edit;
+      db.onclick = () => {
+        if (!confirm('Burahin si ' + item.name + ' sa Database? Hindi na ito lalabas sa listahan.')) return;
+        db.disabled = true; eb.disabled = true; mMsg('Binubura...', true);
+        api({ action: 'inv_delete', pass: EDIT_PASS, row: item.row, expectName: item.name })
+          .then(() => mRefresh('Nabura: ' + item.name))
+          .catch(e => { db.disabled = false; eb.disabled = false; mMsg(clean(e)); });
+      };
+      act.appendChild(eb); act.appendChild(db);
+    };
+    const edit = () => {
+      tr.innerHTML = '';
+      const sel = mkSel(item.barangay), nm = mkIn('nm', item.name), pk = mkIn('pk', item.purok);
+      const br = mkIn('nu', item.breeder), fa = mkIn('nu', item.fattener), na = mkIn('nu', item.native);
+      const c0 = tr.insertCell(); sel.style.display = 'block'; sel.style.marginBottom = '4px'; c0.appendChild(sel); c0.appendChild(nm);
+      [pk, br, fa, na].forEach(x => tr.insertCell().appendChild(x));
+      tr.insertCell();
+      const act = tr.insertCell();
+      const sb = mkBtn('I-save'), cb = mkBtn('Kanselahin', 'light'); cb.style.cssText = 'margin-left:6px;border:1px solid var(--g)';
+      cb.onclick = view;
+      sb.onclick = () => {
+        sb.disabled = true; cb.disabled = true; mMsg('Sine-save...', true);
+        api({ action: 'inv_update', pass: EDIT_PASS, row: item.row, expectName: item.name,
+          fields: { barangay: sel.value, name: nm.value, purok: pk.value, breeder: br.value, fattener: fa.value, native: na.value } })
+          .then(() => mRefresh('Na-save: ' + nm.value.trim()))
+          .catch(e => { sb.disabled = false; cb.disabled = false; mMsg(clean(e)); });
+      };
+      act.appendChild(sb); act.appendChild(cb);
+    };
+    view();
+  });
+  mMsg('');
 }
 
 /* ===== PAG-EDIT NG INVENTORY (kailangan ng EDIT_PASSCODE) ===== */
