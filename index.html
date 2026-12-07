@@ -51,9 +51,31 @@
   tr.click { cursor:pointer; } tr.click:hover td { background:#eef6f1; }
   .muted { color:var(--mut); font-size:13px; }
   #invErr { font-size:13px; min-height:18px; margin-top:6px; }
+
+  /* ===== PRINT (listahan ng farmer) ===== */
+  #printArea { display:none; }
+  @media print {
+    @page { size: landscape; margin: 12mm; }
+    body.printing { background:#fff; }
+    body.printing > *:not(#printArea) { display:none !important; }
+    body.printing #printArea { display:block !important; color:#000; font-family: Arial, sans-serif; }
+    #printArea h1 { font-size:16pt; text-align:center; margin:0 0 2px; }
+    #printArea .sub { text-align:center; font-size:11pt; margin:0 0 8px; }
+    #printArea .meta { display:flex; justify-content:space-between; font-size:10pt; margin:0 0 6px; }
+    #printArea table { width:100%; border-collapse:collapse; font-size:9.5pt; }
+    #printArea thead { display:table-header-group; }
+    #printArea th { background:#e6efe9 !important; color:#000; border:1px solid #444; padding:4px 5px; text-align:center; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #printArea td { border:1px solid #888; padding:3px 5px; }
+    #printArea td.c { text-align:center; }
+    #printArea tr { page-break-inside:avoid; }
+    #printArea tfoot td { font-weight:bold; background:#f1f1f1 !important; border-top:2px solid #444; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #printArea .foot { margin-top:18px; font-size:10pt; display:flex; justify-content:space-between; }
+  }
 </style>
 </head>
 <body>
+
+<div id="printArea"></div>
 
 <div id="modal" onclick="if(event.target===this)closeModal()">
   <div class="box">
@@ -94,6 +116,7 @@
       <div class="row">
         <select id="brgySel" onchange="brgyList()"></select>
         <input type="text" id="brgyQ" placeholder="Hanapin ang pangalan ng farmer" oninput="brgyList()">
+        <button onclick="printList()" id="printBtn">I-print ang listahan</button>
       </div>
       <p class="muted" id="brgyCount" style="margin:8px 0"></p>
       <div class="scroll"><table id="tFarmers"></table></div>
@@ -254,7 +277,7 @@ function ask(summary) {
     .catch(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); });
 }
 /* ===== LISTAHAN KADA BARANGAY ===== */
-let DATA = null;
+let DATA = null, LAST_LIST = null;
 function brgyInit(d) {
   DATA = d;
   const sel = $('brgySel'), cur = sel.value;
@@ -281,13 +304,59 @@ function brgyList() {
   const rows = (DATA.farmersList || [])
     .filter(f => (!b || f.barangay === b) && (!q || f.name.toLowerCase().indexOf(q) >= 0))
     .map(f => ({ barangay: f.barangay, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener,
-      native: f.native, total: f.breeder + f.fattener + f.native }))
+      native: f.native, total: f.breeder + f.fattener + f.native,
+      balance: f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native }))
     .sort((x, y) => x.barangay.localeCompare(y.barangay) || x.name.localeCompare(y.name));
+  LAST_LIST = { rows: rows, b: b, q: $('brgyQ').value.trim() };
   const sum = rows.reduce((s, r) => s + r.total, 0);
   $('brgyCount').textContent = rows.length + ' farmer, ' + sum + ' ulo ang natitira' + (b ? ' sa ' + b : '') + '.';
-  fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total'],
-    ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan']);
+  fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total', 'balance'],
+    ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan', 'Balance']);
 }
+
+
+function printList() {
+  if (!LAST_LIST || !LAST_LIST.rows.length) { alert('Walang listahang ipi-print. Hintaying mag-load ang data o palitan ang hinahanap.'); return; }
+  const L = LAST_LIST, area = $('printArea');
+  area.innerHTML = '';
+  const el = (tag, txt, cls) => { const e = document.createElement(tag); if (txt !== undefined) e.textContent = txt; if (cls) e.className = cls; return e; };
+  area.appendChild(el('h1', 'MASTERLIST NG MGA FARMER AT INVENTORY NG BABOY'));
+  area.appendChild(el('p', 'Basud, Camarines Norte', 'sub'));
+  const meta = el('div', undefined, 'meta');
+  meta.appendChild(el('span', 'Barangay: ' + (L.b || 'LAHAT NG BARANGAY') + (L.q ? '   |   Hinanap: ' + L.q : '')));
+  meta.appendChild(el('span', 'Petsa ng print: ' + new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })));
+  area.appendChild(meta);
+
+  const t = el('table'), thead = el('thead'), hr = el('tr');
+  ['NO.', 'BARANGAY', 'PANGALAN NG FARMER', 'PUROK', 'BREEDER', 'FATTENER', 'NATIVE', 'KABUUAN', 'BALANCE']
+    .forEach(x => hr.appendChild(el('th', x)));
+  thead.appendChild(hr); t.appendChild(thead);
+  const tb = el('tbody');
+  const tot = { breeder: 0, fattener: 0, native: 0, total: 0, balance: 0 };
+  L.rows.forEach((r, i) => {
+    const tr = el('tr');
+    [[i + 1, 'c'], [r.barangay], [r.name], [r.purok, 'c'], [r.breeder, 'c'], [r.fattener, 'c'], [r.native, 'c'], [r.total, 'c'], [r.balance, 'c']]
+      .forEach(c => tr.appendChild(el('td', c[0], c[1])));
+    tb.appendChild(tr);
+    ['breeder', 'fattener', 'native', 'total', 'balance'].forEach(k => tot[k] += Number(r[k]) || 0);
+  });
+  t.appendChild(tb);
+  const tf = el('tfoot'), fr = el('tr');
+  fr.appendChild(el('td', '')); fr.appendChild(el('td', L.rows.length + ' farmer'));
+  fr.appendChild(el('td', 'KABUUAN')); fr.appendChild(el('td', ''));
+  ['breeder', 'fattener', 'native', 'total', 'balance'].forEach(k => fr.appendChild(el('td', tot[k], 'c')));
+  tf.appendChild(fr); t.appendChild(tf);
+  area.appendChild(t);
+
+  const foot = el('div', undefined, 'foot');
+  foot.appendChild(el('span', 'Inihanda ni: ______________________'));
+  foot.appendChild(el('span', 'Sinuri ni: ______________________'));
+  area.appendChild(foot);
+
+  document.body.classList.add('printing');
+  setTimeout(() => window.print(), 100);
+}
+window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
 
 function closeModal() { $('modal').style.display = 'none'; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
