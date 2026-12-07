@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { --g:#1c5e3d; --bg:#f4f7f5; --card:#fff; --tx:#1d2b24; --mut:#6b7c73; --red:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, sans-serif; background:var(--bg); color:var(--tx); }
+  header { background:var(--g); color:#fff; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header small { opacity:.85; }
+  button { background:var(--g); color:#fff; border:0; border-radius:6px; padding:9px 14px; cursor:pointer; font-size:14px; }
+  button.light { background:#fff; color:var(--g); }
+  button:disabled { opacity:.6; cursor:wait; }
+  input[type=password], input[type=text] { padding:9px; border:1px solid #bcc9c2; border-radius:6px; font-size:14px; }
+  #login { max-width:340px; margin:80px auto; background:var(--card); padding:24px; border-radius:10px; box-shadow:0 2px 8px #0001; text-align:center; }
+  #login input { width:100%; margin:12px 0; }
+  #app { display:none; padding:16px; max-width:1200px; margin:0 auto; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .kpi { background:var(--card); border-radius:10px; padding:14px; box-shadow:0 1px 4px #0001; }
+  .kpi b { display:block; font-size:26px; color:var(--g); }
+  .kpi span { color:var(--mut); font-size:12px; }
+  .kpi.bad b { color:var(--red); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; margin-top:14px; }
+  .card { background:var(--card); border-radius:10px; padding:14px; box-shadow:0 1px 4px #0001; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  .wide { grid-column:1/-1; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { background:var(--g); color:#fff; padding:7px; text-align:left; white-space:nowrap; }
+  td { padding:6px 7px; border-bottom:1px solid #e3ebe6; white-space:nowrap; }
+  .tag { padding:2px 8px; border-radius:10px; font-size:11px; background:#e0f1e8; color:var(--g); }
+  .tag.bad { background:#fbe3e1; color:var(--red); }
+  #err { color:var(--red); font-size:13px; min-height:18px; }
+  #aiOut { white-space:pre-wrap; background:#f1f6f3; border-radius:8px; padding:12px; margin-top:10px; font-size:14px; line-height:1.5; min-height:40px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row input { flex:1; min-width:200px; }
+  canvas { max-height:300px; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h2 style="margin:0;color:var(--g)">Animal Inspection Certificate</h2>
+  <p style="color:var(--mut);font-size:13px">Ilagay ang passcode para makita ang dashboard.</p>
+  <input type="password" id="pass" placeholder="Passcode" onkeydown="if(event.key==='Enter')load()">
+  <button onclick="load()" id="loginBtn" style="width:100%">Pumasok</button>
+  <div id="err"></div>
+</div>
+
+<div id="app">
+  <header style="margin:-16px -16px 16px;">
+    <div><h1>ANIMAL INSPECTION CERTIFICATE DASHBOARD</h1><small id="upd"></small></div>
+    <button class="light" onclick="load(true)" id="refBtn">I-refresh</button>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid">
+    <div class="card wide"><h2>Inventory at nailipat kada barangay</h2><canvas id="cBrgy"></canvas></div>
+    <div class="card"><h2>Natitirang inventory kada uri</h2><canvas id="cInv"></canvas></div>
+    <div class="card"><h2>Baboy na inilipat kada buwan</h2><canvas id="cMon"></canvas></div>
+    <div class="card"><h2>Layunin ng paglipat (bilang ng baboy)</h2><canvas id="cPur"></canvas></div>
+    <div class="card"><h2>Resulta ng auto-deduct</h2><canvas id="cSt"></canvas></div>
+
+    <div class="card wide">
+      <h2>Tanungin ang AI</h2>
+      <div class="row">
+        <input type="text" id="q" maxlength="500" placeholder="Hal: Aling barangay ang pinakamabilis maubusan ng inventory?" onkeydown="if(event.key==='Enter')ask()">
+        <button onclick="ask()" id="askBtn">Itanong</button>
+        <button class="light" style="border:1px solid var(--g)" onclick="ask(true)">Gumawa ng buod na ulat</button>
+      </div>
+      <div id="aiOut">Ang AI ay gumagamit lang ng buod na datos (walang pangalan ng farmer). Suriin pa rin ang mga numero.</div>
+    </div>
+
+    <div class="card wide"><h2>Mga kailangang suriin (hindi nabawasan)</h2><div class="scroll"><table id="tIssues"></table></div></div>
+    <div class="card wide"><h2>Pinakabagong deductions</h2><div class="scroll"><table id="tRecent"></table></div></div>
+  </div>
+</div>
+
+<script>
+let PASS = '', charts = {};
+const $ = id => document.getElementById(id);
+
+function load(isRefresh) {
+  if (!isRefresh) PASS = $('pass').value;
+  $('err').textContent = '';
+  const btn = isRefresh ? $('refBtn') : $('loginBtn');
+  btn.disabled = true;
+  google.script.run
+    .withSuccessHandler(d => { btn.disabled = false; render(d); })
+    .withFailureHandler(e => {
+      btn.disabled = false;
+      const m = String(e.message || e).replace(/^Error:\s*/, '');
+      if (isRefresh) alert(m); else $('err').textContent = m;
+    })
+    .getDashboardData(PASS);
+}
+
+function kpi(label, val, bad) {
+  return '<div class="kpi' + (bad ? ' bad' : '') + '"><b>' + val + '</b><span>' + label + '</span></div>';
+}
+
+function draw(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), cfg);
+}
+
+function fillTable(id, rows, cols, heads) {
+  const t = $(id);
+  t.innerHTML = '';
+  const tr = t.insertRow();
+  heads.forEach(h => { const th = document.createElement('th'); th.textContent = h; tr.appendChild(th); });
+  if (!rows.length) {
+    const r = t.insertRow(); const c = r.insertCell(); c.colSpan = heads.length;
+    c.textContent = 'Wala pa.'; return;
+  }
+  rows.forEach(row => {
+    const r = t.insertRow();
+    cols.forEach(k => {
+      const c = r.insertCell();
+      if (k === 'status') {
+        const s = document.createElement('span');
+        s.className = 'tag' + (row.status !== 'DEDUCTED' ? ' bad' : '');
+        s.textContent = row.status; c.appendChild(s);
+      } else c.textContent = row[k] === undefined ? '' : row[k];
+    });
+  });
+}
+
+function render(d) {
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  $('upd').textContent = 'Huling update: ' + d.updated;
+  const t = d.totals;
+  $('kpis').innerHTML =
+    kpi('Mga farmer sa Database', t.farmers) +
+    kpi('Natitirang inventory (ulo)', t.inventoryNow) +
+    kpi('Bilang ng entries', t.entries) +
+    kpi('Baboy na hiniling ilipat', t.hogsRequested) +
+    kpi('Nabawas na sa inventory', t.totalDeducted) +
+    kpi('Kailangang suriin', t.issues, t.issues > 0);
+
+  const G = '#1c5e3d', L = '#8fc4a6', O = '#e0a526';
+  draw('cBrgy', { type: 'bar', data: { labels: d.byBarangay.map(b => b.barangay),
+    datasets: [{ label: 'Natitirang inventory', data: d.byBarangay.map(b => b.inventory), backgroundColor: G },
+               { label: 'Nailipat (nabawas)', data: d.byBarangay.map(b => b.transported), backgroundColor: O }] },
+    options: { responsive: true, scales: { y: { beginAtZero: true } } } });
+  draw('cInv', { type: 'doughnut', data: { labels: ['Breeder', 'Fattener', 'Native'],
+    datasets: [{ data: [d.inventory.BREEDER, d.inventory.FATTENER, d.inventory.NATIVE], backgroundColor: [G, L, O] }] } });
+  draw('cMon', { type: 'line', data: { labels: d.monthly.map(m => m.month),
+    datasets: [{ label: 'Ulo', data: d.monthly.map(m => m.hogs), borderColor: G, backgroundColor: L, fill: true, tension: .25 }] },
+    options: { scales: { y: { beginAtZero: true } } } });
+  const pk = Object.keys(d.purposes);
+  draw('cPur', { type: 'bar', data: { labels: pk, datasets: [{ label: 'Ulo', data: pk.map(k => d.purposes[k]), backgroundColor: G }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
+  const sk = Object.keys(d.status);
+  draw('cSt', { type: 'doughnut', data: { labels: sk, datasets: [{ data: sk.map(k => d.status[k]),
+    backgroundColor: sk.map(k => k === 'DEDUCTED' ? G : '#b3261e') }] } });
+
+  const heads = ['Oras', 'Barangay', 'Owner', 'Uri', 'Hiniling', 'Bago', 'Nabawas', 'Pagkatapos', 'Status'];
+  const cols = ['time', 'barangay', 'owner', 'type', 'hogs', 'before', 'deducted', 'after', 'status'];
+  fillTable('tIssues', d.issues, cols, heads);
+  fillTable('tRecent', d.recent, cols, heads);
+}
+
+function ask(summary) {
+  const q = summary ? '' : $('q').value.trim();
+  if (!summary && !q) return;
+  $('aiOut').textContent = 'Nag-iisip ang AI...';
+  $('askBtn').disabled = true;
+  google.script.run
+    .withSuccessHandler(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
+    .withFailureHandler(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); })
+    .askAI(PASS, q);
+}
+</script>
+</body>
+</html>
