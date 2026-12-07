@@ -130,6 +130,7 @@
         <select id="brgySel" onchange="brgyList()"></select>
         <input type="text" id="brgyQ" placeholder="Hanapin ang pangalan ng farmer" oninput="brgyList()">
         <button onclick="printList()" id="printBtn">I-print ang listahan</button>
+        <button class="light" style="border:1px solid var(--g)" onclick="downloadCsv()" id="csvBtn">I-download ang CSV para sa Kobo</button>
       </div>
       <p class="muted" id="brgyCount" style="margin:8px 0"></p>
       <div class="scroll"><table id="tFarmers"></table></div>
@@ -525,6 +526,34 @@ function showBrgy(name) {
     view();
   });
   mMsg('');
+}
+
+/* ===== CSV PARA SA KOBO (farmers.csv) ===== */
+async function downloadCsv() {
+  const btn = $('csvBtn'), oldTxt = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Kumukuha ng pinakabagong datos...';
+  let d = null;
+  try { d = await api({ action: 'data' }); } catch (e) { d = null; }
+  btn.disabled = false; btn.textContent = oldTxt;
+  if (d) render(d); else d = DATA;
+  if (!d || !d.farmersList || !d.farmersList.length) { alert('Walang listahan ng farmer na ma-download. I-refresh ang page at subukan ulit.'); return; }
+  const esc = v => { const s = String(v == null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const NOT = 'HINDI NASA LISTAHAN';
+  const by = {};
+  d.farmersList.forEach(f => { (by[f.barangay] = by[f.barangay] || []).push(f); });
+  const brgys = Object.keys(by).concat((d.byBarangay || []).map(b => b.barangay))
+    .filter((b, i, a) => a.indexOf(b) === i).sort();
+  const lines = ['name,label,barangay,purok'];
+  brgys.forEach(b => {
+    (by[b] || []).slice().sort((x, y) => x.name.localeCompare(y.name))
+      .forEach(f => lines.push([f.name, f.name, b, f.purok].map(esc).join(',')));
+    lines.push([NOT, NOT, b, ''].map(esc).join(','));   // huling opsyon sa bawat barangay
+  });
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'farmers.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 /* ===== PAG-EDIT NG INVENTORY (kailangan ng EDIT_PASSCODE) ===== */
