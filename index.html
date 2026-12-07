@@ -13,6 +13,8 @@
   header h1 { font-size:18px; margin:0; }
   header small { opacity:.85; }
   button { background:var(--g); color:#fff; border:0; border-radius:6px; padding:9px 14px; cursor:pointer; font-size:14px; }
+  a.btnlink { display:inline-block; background:#fff; color:var(--g); border-radius:6px; padding:9px 14px; font-size:14px; text-decoration:none; }
+  a.btnlink:hover { background:#e0f1e8; }
   button.light { background:#fff; color:var(--g); }
   button:disabled { opacity:.6; cursor:wait; }
   input[type=password], input[type=text] { padding:9px; border:1px solid #bcc9c2; border-radius:6px; font-size:14px; }
@@ -103,7 +105,10 @@
 <div id="app">
   <header style="margin:-16px -16px 16px;">
     <div><h1>ANIMAL INSPECTION CERTIFICATE DASHBOARD</h1><small id="upd"></small></div>
-    <button class="light" onclick="load(true)" id="refBtn">I-refresh</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btnlink" href="https://eu.kobotoolbox.org/#/forms/aA3AEor7uBSQ7ojK2azkw2/data/table" target="_blank" rel="noopener">Buksan ang KoboToolbox</a>
+      <button class="light" onclick="load(true)" id="refBtn">I-refresh</button>
+    </div>
   </header>
 
   <div class="kpis" id="kpis"></div>
