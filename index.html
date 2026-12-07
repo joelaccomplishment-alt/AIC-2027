@@ -39,6 +39,13 @@
   .row { display:flex; gap:8px; flex-wrap:wrap; }
   .row input { flex:1; min-width:200px; }
   canvas { max-height:300px; }
+  .row input.n { flex:0 0 110px; min-width:90px; }
+  select, td input { padding:6px; border:1px solid #bcc9c2; border-radius:5px; font-size:13px; }
+  .row select { padding:9px; font-size:14px; }
+  td input.nm { min-width:170px; } td input.nu { width:70px; } td input.pk { width:70px; }
+  button.sm { padding:5px 10px; font-size:12px; }
+  button.del { background:var(--red); }
+  #invErr { font-size:13px; min-height:18px; margin-top:6px; }
 </style>
 </head>
 <body>
@@ -73,6 +80,25 @@
         <button class="light" style="border:1px solid var(--g)" onclick="ask(true)">Gumawa ng buod na ulat</button>
       </div>
       <div id="aiOut">Ang AI ay gumagamit lang ng buod na datos (walang pangalan ng farmer). Suriin pa rin ang mga numero.</div>
+    </div>
+
+    <div class="card wide" id="invCard">
+      <h2>I-edit ang inventory (Database)</h2>
+      <div id="invLock" class="row">
+        <input type="password" id="editPass" placeholder="Passcode sa pag-edit" onkeydown="if(event.key==='Enter')invOpen()">
+        <button onclick="invOpen()" id="invOpenBtn">Buksan ang pag-edit</button>
+      </div>
+      <div id="invErr"></div>
+      <div id="invBox" style="display:none">
+        <div class="row" style="margin:8px 0">
+          <input type="text" id="invFilter" placeholder="Hanapin ang pangalan o barangay" oninput="invRender()">
+          <button class="light" style="border:1px solid var(--g)" onclick="invReload()">I-refresh ang listahan</button>
+          <button class="light" style="border:1px solid var(--g)" onclick="invLogout()">I-lock</button>
+        </div>
+        <div class="scroll"><table id="tInv"></table></div>
+        <h2 style="margin-top:16px">Magdagdag ng farmer</h2>
+        <div class="row" id="invAdd"></div>
+      </div>
     </div>
 
     <div class="card wide"><h2>Mga kailangang suriin (hindi nabawasan)</h2><div class="scroll"><table id="tIssues"></table></div></div>
@@ -189,6 +215,99 @@ function ask(summary) {
     .then(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
     .catch(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); });
 }
+/* ===== PAG-EDIT NG INVENTORY (kailangan ng EDIT_PASSCODE) ===== */
+let EDIT_PASS = '', INV = [], BRGYS = [], addBuilt = false, addEls = {};
+const clean = e => String(e && e.message || e).replace(/^Error:\s*/, '');
+function invMsg(t, ok) { const e = $('invErr'); e.style.color = ok ? 'var(--g)' : 'var(--red)'; e.textContent = t || ''; }
+
+function invOpen() { EDIT_PASS = $('editPass').value; invReload(true); }
+
+function invReload(first) {
+  invMsg('Naglo-load ng listahan...', true);
+  return api({ action: 'inv_list', pass: EDIT_PASS }).then(d => {
+    INV = d.rows; BRGYS = d.barangays;
+    $('invLock').style.display = 'none';
+    $('invBox').style.display = 'block';
+    invMsg('');
+    invBuildAdd();
+    invRender();
+  }).catch(e => { invMsg(clean(e)); if (first) EDIT_PASS = ''; });
+}
+
+function invLogout() {
+  EDIT_PASS = ''; INV = []; $('editPass').value = '';
+  $('invBox').style.display = 'none'; $('invLock').style.display = 'flex'; invMsg('');
+}
+
+function mkSel(sel) {
+  const s = document.createElement('select');
+  const list = BRGYS.slice();
+  if (sel && list.indexOf(sel) < 0) list.push(sel);
+  const blank = document.createElement('option'); blank.value = ''; blank.textContent = '(piliin ang barangay)'; s.appendChild(blank);
+  list.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = b; s.appendChild(o); });
+  s.value = sel || '';
+  return s;
+}
+function mkIn(cls, val, ph) {
+  const i = document.createElement('input');
+  i.className = cls; i.value = val === undefined ? '' : val; if (ph) i.placeholder = ph;
+  if (cls.indexOf('nu') >= 0 || cls === 'n') { i.type = 'number'; i.min = '0'; i.step = '1'; } else i.type = 'text';
+  return i;
+}
+
+function invBuildAdd() {
+  const box = $('invAdd');
+  box.innerHTML = '';
+  addEls = { b: mkSel(''), n: mkIn('', '', 'Pangalan ng farmer'), p: mkIn('n', '', 'Purok'),
+    br: mkIn('n', '', 'Breeder'), f: mkIn('n', '', 'Fattener'), na: mkIn('n', '', 'Native') };
+  addEls.p.type = 'text';
+  ['br', 'f', 'na'].forEach(k => { addEls[k].type = 'number'; addEls[k].min = '0'; addEls[k].step = '1'; });
+  const btn = document.createElement('button'); btn.textContent = 'Idagdag'; btn.id = 'addBtn';
+  btn.onclick = () => {
+    btn.disabled = true;
+    api({ action: 'inv_add', pass: EDIT_PASS, fields: { barangay: addEls.b.value, name: addEls.n.value, purok: addEls.p.value,
+      breeder: addEls.br.value, fattener: addEls.f.value, native: addEls.na.value } })
+      .then(() => { btn.disabled = false; invMsg('Naidagdag na ang farmer.', true); invBuildAdd(); return invReload().then(() => load(true)); })
+      .catch(e => { btn.disabled = false; invMsg(clean(e)); });
+  };
+  [addEls.b, addEls.n, addEls.p, addEls.br, addEls.f, addEls.na, btn].forEach(x => box.appendChild(x));
+}
+
+function invRender() {
+  const t = $('tInv'); t.innerHTML = '';
+  const q = $('invFilter').value.trim().toLowerCase();
+  const rows = INV.filter(r => !q || r.name.toLowerCase().indexOf(q) >= 0 || r.barangay.toLowerCase().indexOf(q) >= 0);
+  const hr = t.insertRow();
+  ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', ''].forEach(x => {
+    const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+  if (!rows.length) { const r = t.insertRow(); const c = r.insertCell(); c.colSpan = 7; c.textContent = INV.length ? 'Walang tugma.' : 'Wala pang farmer sa Database. Magdagdag sa ibaba.'; return; }
+  rows.slice(0, 100).forEach(item => {
+    const r = t.insertRow();
+    const sel = mkSel(item.barangay), nm = mkIn('nm', item.name), pk = mkIn('pk', item.purok);
+    const br = mkIn('nu', item.breeder), fa = mkIn('nu', item.fattener), na = mkIn('nu', item.native);
+    [sel, nm, pk, br, fa, na].forEach(x => r.insertCell().appendChild(x));
+    const act = r.insertCell();
+    const save = document.createElement('button'); save.className = 'sm'; save.textContent = 'I-save';
+    const del = document.createElement('button'); del.className = 'sm del'; del.textContent = 'Burahin'; del.style.marginLeft = '6px';
+    save.onclick = () => {
+      save.disabled = true;
+      api({ action: 'inv_update', pass: EDIT_PASS, row: item.row, expectName: item.name,
+        fields: { barangay: sel.value, name: nm.value, purok: pk.value, breeder: br.value, fattener: fa.value, native: na.value } })
+        .then(() => { invMsg('Na-save: ' + nm.value, true); return invReload().then(() => load(true)); })
+        .catch(e => { save.disabled = false; invMsg(clean(e)); });
+    };
+    del.onclick = () => {
+      if (!confirm('Burahin si ' + item.name + ' sa Database?')) return;
+      del.disabled = true;
+      api({ action: 'inv_delete', pass: EDIT_PASS, row: item.row, expectName: item.name })
+        .then(() => { invMsg('Nabura: ' + item.name, true); return invReload().then(() => load(true)); })
+        .catch(e => { del.disabled = false; invMsg(clean(e)); });
+    };
+    act.appendChild(save); act.appendChild(del);
+  });
+  if (rows.length > 100) { const r = t.insertRow(); const c = r.insertCell(); c.colSpan = 7; c.textContent = 'Ipinapakita ang unang 100 sa ' + rows.length + '. Gamitin ang paghahanap.'; }
+}
+
 load();
 </script>
 </body>
