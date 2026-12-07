@@ -45,10 +45,26 @@
   td input.nm { min-width:170px; } td input.nu { width:70px; } td input.pk { width:70px; }
   button.sm { padding:5px 10px; font-size:12px; }
   button.del { background:var(--red); }
+  #cBrgy { cursor:pointer; }
+  #modal { display:none; position:fixed; inset:0; background:#0007; z-index:50; align-items:center; justify-content:center; padding:16px; }
+  #modal .box { background:#fff; border-radius:10px; max-width:780px; width:100%; max-height:85vh; overflow:auto; padding:16px; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:#eef6f1; }
+  .muted { color:var(--mut); font-size:13px; }
   #invErr { font-size:13px; min-height:18px; margin-top:6px; }
 </style>
 </head>
 <body>
+
+<div id="modal" onclick="if(event.target===this)closeModal()">
+  <div class="box">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h2 id="mTitle" style="margin:0;font-size:17px"></h2>
+      <button class="light" style="border:1px solid var(--g)" onclick="closeModal()">Isara</button>
+    </div>
+    <p class="muted" id="mSub" style="margin:8px 0"></p>
+    <div class="scroll"><table id="tModal"></table></div>
+  </div>
+</div>
 
 <div id="login">
   <h2 style="margin:0;color:var(--g)">Animal Inspection Certificate</h2>
@@ -66,7 +82,23 @@
   <div class="kpis" id="kpis"></div>
 
   <div class="grid">
-    <div class="card wide"><h2>Inventory at nailipat kada barangay</h2><canvas id="cBrgy"></canvas></div>
+    <div class="card wide"><h2>Inventory at nailipat kada barangay</h2><p class="muted" style="margin:0 0 6px">I-click ang isang barangay para makita kung sino ang may baboy.</p><canvas id="cBrgy"></canvas></div>
+    <div class="card wide">
+      <h2>Buod kada barangay</h2>
+      <p class="muted" style="margin:0 0 8px">I-click ang isang barangay para makita ang listahan ng mga farmer nito.</p>
+      <div class="scroll"><table id="tBrgy"></table></div>
+    </div>
+
+    <div class="card wide" id="brgyListCard">
+      <h2>Listahan ng mga farmer kada barangay</h2>
+      <div class="row">
+        <select id="brgySel" onchange="brgyList()"></select>
+        <input type="text" id="brgyQ" placeholder="Hanapin ang pangalan ng farmer" oninput="brgyList()">
+      </div>
+      <p class="muted" id="brgyCount" style="margin:8px 0"></p>
+      <div class="scroll"><table id="tFarmers"></table></div>
+    </div>
+
     <div class="card"><h2>Natitirang inventory kada uri</h2><canvas id="cInv"></canvas></div>
     <div class="card"><h2>Baboy na inilipat kada buwan</h2><canvas id="cMon"></canvas></div>
     <div class="card"><h2>Layunin ng paglipat (bilang ng baboy)</h2><canvas id="cPur"></canvas></div>
@@ -187,7 +219,11 @@ function render(d) {
   draw('cBrgy', { type: 'bar', data: { labels: d.byBarangay.map(b => b.barangay),
     datasets: [{ label: 'Natitirang inventory', data: d.byBarangay.map(b => b.inventory), backgroundColor: G },
                { label: 'Nailipat (nabawas)', data: d.byBarangay.map(b => b.transported), backgroundColor: O }] },
-    options: { responsive: true, scales: { y: { beginAtZero: true } } } });
+    options: { responsive: true, scales: { y: { beginAtZero: true } },
+      onClick: (evt, els, chart) => {
+        const pts = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true);
+        if (pts.length) showBrgy(chart.data.labels[pts[0].index]);
+      } } });
   draw('cInv', { type: 'doughnut', data: { labels: ['Breeder', 'Fattener', 'Native'],
     datasets: [{ data: [d.inventory.BREEDER, d.inventory.FATTENER, d.inventory.NATIVE], backgroundColor: [G, L, O] }] } });
   draw('cMon', { type: 'line', data: { labels: d.monthly.map(m => m.month),
@@ -199,6 +235,8 @@ function render(d) {
   const sk = Object.keys(d.status);
   draw('cSt', { type: 'doughnut', data: { labels: sk, datasets: [{ data: sk.map(k => d.status[k]),
     backgroundColor: sk.map(k => k === 'DEDUCTED' ? G : '#b3261e') }] } });
+
+  brgyInit(d);
 
   const heads = ['Oras', 'Barangay', 'Owner', 'Uri', 'Hiniling', 'Bago', 'Nabawas', 'Pagkatapos', 'Status'];
   const cols = ['time', 'barangay', 'owner', 'type', 'hogs', 'before', 'deducted', 'after', 'status'];
@@ -215,6 +253,68 @@ function ask(summary) {
     .then(t => { $('askBtn').disabled = false; $('aiOut').textContent = t; })
     .catch(e => { $('askBtn').disabled = false; $('aiOut').textContent = 'Error: ' + String(e.message || e).replace(/^Error:\s*/, ''); });
 }
+/* ===== LISTAHAN KADA BARANGAY ===== */
+let DATA = null;
+function brgyInit(d) {
+  DATA = d;
+  const sel = $('brgySel'), cur = sel.value;
+  sel.innerHTML = '';
+  const all = document.createElement('option'); all.value = ''; all.textContent = 'Lahat ng barangay'; sel.appendChild(all);
+  d.byBarangay.forEach(b => {
+    const o = document.createElement('option'); o.value = b.barangay;
+    o.textContent = b.barangay + ' (' + b.farmers + ' farmer)'; sel.appendChild(o);
+  });
+  sel.value = cur;
+  fillTable('tBrgy', d.byBarangay, ['barangay', 'farmers', 'breeder', 'fattener', 'native', 'inventory', 'transported'],
+    ['Barangay', 'Farmer', 'Breeder', 'Fattener', 'Native', 'Natitira (kabuuan)', 'Nailipat']);
+  Array.from($('tBrgy').rows).slice(1).forEach((tr, i) => {
+    if (!d.byBarangay[i]) return;
+    tr.className = 'click';
+    tr.onclick = () => { sel.value = d.byBarangay[i].barangay; brgyList(); $('brgyListCard').scrollIntoView({ behavior: 'smooth' }); };
+  });
+  brgyList();
+}
+
+function brgyList() {
+  if (!DATA) return;
+  const b = $('brgySel').value, q = $('brgyQ').value.trim().toLowerCase();
+  const rows = (DATA.farmersList || [])
+    .filter(f => (!b || f.barangay === b) && (!q || f.name.toLowerCase().indexOf(q) >= 0))
+    .map(f => ({ barangay: f.barangay, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener,
+      native: f.native, total: f.breeder + f.fattener + f.native }))
+    .sort((x, y) => x.barangay.localeCompare(y.barangay) || x.name.localeCompare(y.name));
+  const sum = rows.reduce((s, r) => s + r.total, 0);
+  $('brgyCount').textContent = rows.length + ' farmer, ' + sum + ' ulo ang natitira' + (b ? ' sa ' + b : '') + '.';
+  fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total'],
+    ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan']);
+}
+
+function closeModal() { $('modal').style.display = 'none'; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+function showBrgy(name) {
+  if (!DATA) return;
+  $('mTitle').textContent = 'Barangay ' + name;
+  if (!DATA.farmersList) {
+    $('mSub').textContent = 'Wala pang listahan ng farmer. I-deploy ang pinakabagong Code.gs (New version).';
+    $('tModal').innerHTML = '';
+    $('modal').style.display = 'flex';
+    return;
+  }
+  const rows = DATA.farmersList.filter(f => f.barangay === name)
+    .map(f => ({ name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener, native: f.native,
+      total: f.breeder + f.fattener + f.native }))
+    .sort((x, y) => y.total - x.total || x.name.localeCompare(y.name));
+  const sum = rows.reduce((s, r) => s + r.total, 0);
+  const withHogs = rows.filter(r => r.total > 0).length;
+  $('mSub').textContent = rows.length
+    ? rows.length + ' farmer; ' + withHogs + ' ang may baboy; ' + sum + ' ulo ang natitira.'
+    : 'Wala pang farmer sa barangay na ito sa Database.';
+  fillTable('tModal', rows, ['name', 'purok', 'breeder', 'fattener', 'native', 'total'],
+    ['Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan']);
+  $('modal').style.display = 'flex';
+}
+
 /* ===== PAG-EDIT NG INVENTORY (kailangan ng EDIT_PASSCODE) ===== */
 let EDIT_PASS = '', INV = [], BRGYS = [], addBuilt = false, addEls = {};
 const clean = e => String(e && e.message || e).replace(/^Error:\s*/, '');
