@@ -68,7 +68,10 @@
     #printArea td { border:1px solid #888; padding:3px 5px; }
     #printArea td.c { text-align:center; }
     #printArea tr { page-break-inside:avoid; }
-    #printArea tfoot td { font-weight:bold; background:#f1f1f1 !important; border-top:2px solid #444; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #printArea tr.sub td { font-weight:bold; background:#eef3f0 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #printArea tr.grand td { font-weight:bold; background:#dfe9e3 !important; border-top:2px solid #444; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #printArea h2 { font-size:13pt; text-align:center; margin:0 0 8px; page-break-before:always; }
+    #printArea .note { font-size:9pt; color:#444; margin:0 0 6px; }
     #printArea .foot { margin-top:18px; font-size:10pt; display:flex; justify-content:space-between; }
   }
 </style>
@@ -298,15 +301,19 @@ function brgyInit(d) {
   brgyList();
 }
 
-function brgyList() {
-  if (!DATA) return;
-  const b = $('brgySel').value, q = $('brgyQ').value.trim().toLowerCase();
-  const rows = (DATA.farmersList || [])
+function listRows(src, b, q) {
+  return (src.farmersList || [])
     .filter(f => (!b || f.barangay === b) && (!q || f.name.toLowerCase().indexOf(q) >= 0))
     .map(f => ({ barangay: f.barangay, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener,
       native: f.native, total: f.breeder + f.fattener + f.native,
       balance: f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native }))
     .sort((x, y) => x.barangay.localeCompare(y.barangay) || x.name.localeCompare(y.name));
+}
+
+function brgyList() {
+  if (!DATA) return;
+  const b = $('brgySel').value, q = $('brgyQ').value.trim().toLowerCase();
+  const rows = listRows(DATA, b, q);
   LAST_LIST = { rows: rows, b: b, q: $('brgyQ').value.trim() };
   const sum = rows.reduce((s, r) => s + r.total, 0);
   $('brgyCount').textContent = rows.length + ' farmer, ' + sum + ' ulo ang natitira' + (b ? ' sa ' + b : '') + '.';
@@ -315,38 +322,85 @@ function brgyList() {
 }
 
 
-function printList() {
-  if (!LAST_LIST || !LAST_LIST.rows.length) { alert('Walang listahang ipi-print. Hintaying mag-load ang data o palitan ang hinahanap.'); return; }
-  const L = LAST_LIST, area = $('printArea');
+async function printList() {
+  const btn = $('printBtn'), oldTxt = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Kumukuha ng pinakabagong datos...';
+  let fresh = null;
+  try { fresh = await api({ action: 'data' }); } catch (e) { fresh = null; }
+  btn.disabled = false; btn.textContent = oldTxt;
+  if (fresh) render(fresh);          // para tugma ang screen at ang print sa pinakabagong Database
+
+  const b = $('brgySel').value, qRaw = $('brgyQ').value.trim();
+  const rows = listRows(DATA, b, qRaw.toLowerCase());
+  if (!rows.length) { alert('Walang listahang ipi-print. Palitan ang barangay o ang hinahanap.'); return; }
+
+  const area = $('printArea');
   area.innerHTML = '';
   const el = (tag, txt, cls) => { const e = document.createElement(tag); if (txt !== undefined) e.textContent = txt; if (cls) e.className = cls; return e; };
+  const KEYS = ['breeder', 'fattener', 'native', 'total', 'balance'];
+  const newTot = () => ({ n: 0, breeder: 0, fattener: 0, native: 0, total: 0, balance: 0 });
+  const addTo = (t, r) => { t.n++; KEYS.forEach(k => t[k] += Number(r[k]) || 0); };
+  const heads = tbl => {
+    const th = el('thead'), tr = el('tr');
+    ['NO.', 'BARANGAY', 'PANGALAN NG FARMER', 'PUROK', 'BREEDER', 'FATTENER', 'NATIVE', 'KABUUAN', 'BALANCE'].forEach(x => tr.appendChild(el('th', x)));
+    th.appendChild(tr); tbl.appendChild(th);
+  };
+  const totRow = (cls, l1, l2, t) => {
+    const tr = el('tr', undefined, cls);
+    [['', 'c'], [l1], [l2], ['', 'c']].forEach(c => tr.appendChild(el('td', c[0], c[1])));
+    KEYS.forEach(k => tr.appendChild(el('td', t[k], 'c')));
+    return tr;
+  };
+
   area.appendChild(el('h1', 'MASTERLIST NG MGA FARMER AT INVENTORY NG BABOY'));
   area.appendChild(el('p', 'Basud, Camarines Norte', 'sub'));
   const meta = el('div', undefined, 'meta');
-  meta.appendChild(el('span', 'Barangay: ' + (L.b || 'LAHAT NG BARANGAY') + (L.q ? '   |   Hinanap: ' + L.q : '')));
+  meta.appendChild(el('span', 'Barangay: ' + (b || 'LAHAT NG BARANGAY') + (qRaw ? '   |   Hinanap: ' + qRaw : '')));
   meta.appendChild(el('span', 'Petsa ng print: ' + new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })));
   area.appendChild(meta);
+  if (!fresh) area.appendChild(el('p', 'Paalala: hindi nakuha ang pinakabagong datos; ang gamit ay ang huling na-load sa page.', 'note'));
 
-  const t = el('table'), thead = el('thead'), hr = el('tr');
-  ['NO.', 'BARANGAY', 'PANGALAN NG FARMER', 'PUROK', 'BREEDER', 'FATTENER', 'NATIVE', 'KABUUAN', 'BALANCE']
-    .forEach(x => hr.appendChild(el('th', x)));
-  thead.appendChild(hr); t.appendChild(thead);
+  // --- Pangunahing talahanayan (may subtotal kada barangay kapag LAHAT ang pinili) ---
+  const t = el('table'); heads(t);
   const tb = el('tbody');
-  const tot = { breeder: 0, fattener: 0, native: 0, total: 0, balance: 0 };
-  L.rows.forEach((r, i) => {
+  const grand = newTot(), groups = [];
+  let cur = null, curTot = null, no = 0;
+  rows.forEach(r => {
+    if (!b && (!cur || cur !== r.barangay)) {
+      if (cur) tb.appendChild(totRow('sub', 'SUBTOTAL', cur + ' (' + curTot.n + ' farmer)', curTot));
+      cur = r.barangay; curTot = newTot(); groups.push({ name: cur, tot: curTot }); no = 0;
+    }
+    no++;
     const tr = el('tr');
-    [[i + 1, 'c'], [r.barangay], [r.name], [r.purok, 'c'], [r.breeder, 'c'], [r.fattener, 'c'], [r.native, 'c'], [r.total, 'c'], [r.balance, 'c']]
+    [[no, 'c'], [r.barangay], [r.name], [r.purok, 'c'], [r.breeder, 'c'], [r.fattener, 'c'], [r.native, 'c'], [r.total, 'c'], [r.balance, 'c']]
       .forEach(c => tr.appendChild(el('td', c[0], c[1])));
     tb.appendChild(tr);
-    ['breeder', 'fattener', 'native', 'total', 'balance'].forEach(k => tot[k] += Number(r[k]) || 0);
+    addTo(grand, r); if (curTot) addTo(curTot, r);
   });
+  if (!b && cur) tb.appendChild(totRow('sub', 'SUBTOTAL', cur + ' (' + curTot.n + ' farmer)', curTot));
+  tb.appendChild(totRow('grand', b ? 'KABUUAN' : 'GRAND TOTAL', (b ? b : 'LAHAT NG BARANGAY') + ' (' + grand.n + ' farmer)', grand));
   t.appendChild(tb);
-  const tf = el('tfoot'), fr = el('tr');
-  fr.appendChild(el('td', '')); fr.appendChild(el('td', L.rows.length + ' farmer'));
-  fr.appendChild(el('td', 'KABUUAN')); fr.appendChild(el('td', ''));
-  ['breeder', 'fattener', 'native', 'total', 'balance'].forEach(k => fr.appendChild(el('td', tot[k], 'c')));
-  tf.appendChild(fr); t.appendChild(tf);
   area.appendChild(t);
+
+  // --- Buod kada barangay (kapag LAHAT ang pinili) ---
+  if (!b && groups.length > 1) {
+    area.appendChild(el('h2', 'BUOD KADA BARANGAY'));
+    const s = el('table'), sh = el('thead'), sr = el('tr');
+    ['NO.', 'BARANGAY', 'BILANG NG FARMER', 'BREEDER', 'FATTENER', 'NATIVE', 'KABUUAN', 'BALANCE'].forEach(x => sr.appendChild(el('th', x)));
+    sh.appendChild(sr); s.appendChild(sh);
+    const sb = el('tbody');
+    groups.forEach((g, i) => {
+      const tr = el('tr');
+      [[i + 1, 'c'], [g.name], [g.tot.n, 'c'], [g.tot.breeder, 'c'], [g.tot.fattener, 'c'], [g.tot.native, 'c'], [g.tot.total, 'c'], [g.tot.balance, 'c']]
+        .forEach(c => tr.appendChild(el('td', c[0], c[1])));
+      sb.appendChild(tr);
+    });
+    const gt = el('tr', undefined, 'grand');
+    [['', 'c'], ['GRAND TOTAL'], [grand.n, 'c'], [grand.breeder, 'c'], [grand.fattener, 'c'], [grand.native, 'c'], [grand.total, 'c'], [grand.balance, 'c']]
+      .forEach(c => gt.appendChild(el('td', c[0], c[1])));
+    sb.appendChild(gt); s.appendChild(sb);
+    area.appendChild(s);
+  }
 
   const foot = el('div', undefined, 'foot');
   foot.appendChild(el('span', 'Inihanda ni: ______________________'));
