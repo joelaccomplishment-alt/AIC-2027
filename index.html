@@ -170,6 +170,16 @@
       </div>
     </div>
 
+    <div class="card wide" id="txCard">
+      <h2>Talaan ng paglipat ng baboy (petsa)</h2>
+      <p class="muted" id="txHint" style="margin:0 0 8px"></p>
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="txFilter" placeholder="Hanapin ang pangalan, barangay o petsa" oninput="txRender()">
+      </div>
+      <div id="txMsg" style="font-size:13px;min-height:18px;margin-bottom:6px"></div>
+      <div class="scroll"><table id="tTx"></table></div>
+    </div>
+
     <div class="card wide"><h2>Mga kailangang suriin (hindi nabawasan)</h2><div class="scroll"><table id="tIssues"></table></div></div>
     <div class="card wide"><h2>Pinakabagong deductions</h2><div class="scroll"><table id="tRecent"></table></div></div>
   </div>
@@ -310,6 +320,7 @@ function brgyInit(d) {
     tr.onclick = () => { sel.value = d.byBarangay[i].barangay; brgyList(); $('brgyListCard').scrollIntoView({ behavior: 'smooth' }); };
   });
   brgyList();
+  txRender();
 }
 
 function listRows(src, b, q) {
@@ -317,7 +328,8 @@ function listRows(src, b, q) {
     .filter(f => (!b || f.barangay === b) && (!q || f.name.toLowerCase().indexOf(q) >= 0))
     .map(f => ({ barangay: f.barangay, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener,
       native: f.native, total: f.breeder + f.fattener + f.native,
-      balance: f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native }))
+      balance: f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native,
+      lastDate: f.lastDate || '', moved: f.moved || 0 }))
     .sort((x, y) => x.barangay.localeCompare(y.barangay) || x.name.localeCompare(y.name));
 }
 
@@ -328,8 +340,8 @@ function brgyList() {
   LAST_LIST = { rows: rows, b: b, q: $('brgyQ').value.trim() };
   const sum = rows.reduce((s, r) => s + r.total, 0);
   $('brgyCount').textContent = rows.length + ' farmer, ' + sum + ' ulo ang natitira' + (b ? ' sa ' + b : '') + '.';
-  fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total', 'balance'],
-    ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan', 'Balance']);
+  fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total', 'balance', 'lastDate', 'moved'],
+    ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan', 'Balance', 'Huling paglipat (petsa)', 'Nailipat (kabuuan)']);
 }
 
 
@@ -577,12 +589,14 @@ function invReload(first) {
     invMsg('');
     invBuildAdd();
     invRender();
+    txRender();
   }).catch(e => { invMsg(clean(e)); if (first) EDIT_PASS = ''; });
 }
 
 function invLogout() {
   EDIT_PASS = ''; INV = []; $('editPass').value = '';
   $('invBox').style.display = 'none'; $('invLock').style.display = 'flex'; invMsg('');
+  txRender();
 }
 
 function mkSel(sel) {
@@ -652,6 +666,69 @@ function invRender() {
     act.appendChild(save); act.appendChild(del);
   });
   if (rows.length > 100) { const r = t.insertRow(); const c = r.insertCell(); c.colSpan = 7; c.textContent = 'Ipinapakita ang unang 100 sa ' + rows.length + '. Gamitin ang paghahanap.'; }
+}
+
+/* ===== TALAAN NG PAGLIPAT: tingnan ng lahat; i-edit at burahin kapag naka-unlock ang pag-edit ===== */
+function txMsg(t, ok) { const e = $('txMsg'); e.style.color = ok ? 'var(--g)' : 'var(--red)'; e.textContent = t || ''; }
+
+function txRender() {
+  const t = $('tTx'); if (!t || !DATA) return;
+  const canEdit = !!EDIT_PASS;
+  $('txHint').textContent = canEdit
+    ? 'Puwede mo nang baguhin ang petsa at bilang, o burahin ang talaan. Kapag binura ang DEDUCTED, ibabalik ang baboy sa inventory.'
+    : 'Para ma-edit o mabura ang mga talaang ito, buksan muna ang pag-edit (ilagay ang passcode sa "I-edit ang inventory").';
+  t.innerHTML = '';
+  const q = $('txFilter').value.trim().toLowerCase();
+  const all = (DATA.tx || []).filter(r => !q || (r.owner + ' ' + r.barangay + ' ' + r.date + ' ' + r.status).toLowerCase().indexOf(q) >= 0);
+  const heads = ['Petsa ng paglipat', 'Barangay', 'Farmer', 'Uri', 'Bilang', 'Status'].concat(canEdit ? ['I-edit / Burahin'] : []);
+  const hr = t.insertRow();
+  heads.forEach(x => { const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+  if (!all.length) { const r = t.insertRow(); const c = r.insertCell(); c.colSpan = heads.length; c.textContent = 'Wala pa.'; return; }
+  all.slice(0, 100).forEach(item => {
+    const r = t.insertRow();
+    const ded = item.status === 'DEDUCTED';
+    let dIn = null, hIn = null;
+    const c0 = r.insertCell();
+    if (canEdit) { dIn = document.createElement('input'); dIn.type = 'date'; dIn.value = item.date; c0.appendChild(dIn); }
+    else c0.textContent = item.date || '(walang petsa)';
+    r.insertCell().textContent = item.barangay;
+    r.insertCell().textContent = item.owner;
+    r.insertCell().textContent = item.type;
+    const c4 = r.insertCell();
+    if (canEdit && ded) { hIn = document.createElement('input'); hIn.type = 'number'; hIn.min = '1'; hIn.step = '1'; hIn.className = 'nu'; hIn.value = item.deducted; c4.appendChild(hIn); }
+    else c4.textContent = ded ? item.deducted : item.hogs;
+    const c5 = r.insertCell(); const s = document.createElement('span');
+    s.className = 'tag' + (ded ? '' : ' bad'); s.textContent = item.status; c5.appendChild(s);
+    if (!canEdit) return;
+    const act = r.insertCell();
+    const save = document.createElement('button'); save.className = 'sm'; save.textContent = 'I-save';
+    const del = document.createElement('button'); del.className = 'sm del'; del.textContent = 'Burahin'; del.style.marginLeft = '6px';
+    const done = msg => { txMsg(msg, true); return load(true); };
+    save.onclick = () => {
+      save.disabled = true;
+      api({ action: 'tx_update', pass: EDIT_PASS, row: item.row, expectId: item.id,
+        fields: { date: dIn.value, hogs: hIn ? hIn.value : '' } })
+        .then(() => done('Na-save ang talaan ni ' + item.owner + '.'))
+        .catch(e => { save.disabled = false; txMsg(clean(e)); });
+    };
+    del.onclick = () => {
+      const msg = ded
+        ? 'Burahin ang paglipat ni ' + item.owner + ' (' + item.deducted + ' ' + item.type + ')? Ibabalik ang ' + item.deducted + ' baboy sa Database.'
+        : 'Burahin ang talaang ito ni ' + item.owner + ' (' + item.status + ')?';
+      if (!confirm(msg)) return;
+      del.disabled = true;
+      const send = restore => api({ action: 'tx_delete', pass: EDIT_PASS, row: item.row, expectId: item.id, restore: restore });
+      send(true).then(() => done('Nabura ang talaan ni ' + item.owner + '.'))
+        .catch(e => {
+          if (ded && /Database/.test(clean(e)) && confirm(clean(e) + '\n\nBurahin pa rin ang talaan nang hindi ibinabalik ang baboy?')) {
+            return send(false).then(() => done('Nabura ang talaan (hindi ibinalik ang baboy).')).catch(e2 => { del.disabled = false; txMsg(clean(e2)); });
+          }
+          del.disabled = false; txMsg(clean(e));
+        });
+    };
+    act.appendChild(save); act.appendChild(del);
+  });
+  if (all.length > 100) { const r = t.insertRow(); const c = r.insertCell(); c.colSpan = heads.length; c.textContent = 'Ipinapakita ang pinakabagong 100 sa ' + all.length + '. Gamitin ang paghahanap.'; }
 }
 
 load();
