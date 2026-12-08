@@ -228,6 +228,8 @@ function draw(id, cfg) {
   charts[id] = new Chart($(id), cfg);
 }
 
+const ENTRIES_URL = 'https://docs.google.com/spreadsheets/d/1h5G1XOkn5LPSkxT3Z1qxwLU0IUJ52eHgDsAvHZqLXME/edit#gid=2083629656';
+
 function fillTable(id, rows, cols, heads) {
   const t = $(id);
   t.innerHTML = '';
@@ -245,6 +247,15 @@ function fillTable(id, rows, cols, heads) {
         const s = document.createElement('span');
         s.className = 'tag' + (row.status !== 'DEDUCTED' ? ' bad' : '');
         s.textContent = row.status; c.appendChild(s);
+      } else if (k === 'lastDate' && row.lastDate && row.entryRow) {
+        // petsa na link: bubuksan ang mismong row sa tab na Entries
+        const a = document.createElement('a');
+        a.href = ENTRIES_URL + '&range=A' + row.entryRow;
+        a.target = '_blank'; a.rel = 'noopener';
+        a.title = 'Buksan sa tab na Entries';
+        a.textContent = row.lastDate;
+        a.style.color = '#1e5c3f'; a.style.fontWeight = '600';
+        c.appendChild(a);
       } else c.textContent = row[k] === undefined ? '' : row[k];
     });
   });
@@ -330,7 +341,7 @@ function listRows(src, b, q) {
     .map(f => ({ barangay: f.barangay, name: f.name, purok: f.purok, breeder: f.breeder, fattener: f.fattener,
       native: f.native, total: f.breeder + f.fattener + f.native,
       balance: f.balance !== undefined ? f.balance : f.breeder + f.fattener + f.native,
-      lastDate: f.lastDate || '', moved: f.moved || 0 }))
+      lastDate: f.lastDate || '', moved: f.moved || 0, entryRow: f.entryRow || 0 }))
     .sort((x, y) => x.barangay.localeCompare(y.barangay) || x.name.localeCompare(y.name));
 }
 
