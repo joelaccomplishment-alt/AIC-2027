@@ -343,6 +343,15 @@ function brgyList() {
   $('brgyCount').textContent = rows.length + ' farmer, ' + sum + ' ulo ang natitira' + (b ? ' sa ' + b : '') + '.';
   fillTable('tFarmers', rows, ['barangay', 'name', 'purok', 'breeder', 'fattener', 'native', 'total', 'balance', 'lastDate', 'moved'],
     ['Barangay', 'Pangalan ng farmer', 'Purok', 'Breeder', 'Fattener', 'Native', 'Kabuuan', 'Balance', 'Huling paglipat (petsa)', 'Nailipat (kabuuan)']);
+  // KABUUAN row: kusang kinokompyut mula sa nakikitang listahan (sumusunod sa barangay at paghahanap)
+  if (rows.length) {
+    const T = { breeder: 0, fattener: 0, native: 0, total: 0, balance: 0, moved: 0 };
+    rows.forEach(r => Object.keys(T).forEach(k => T[k] += Number(r[k]) || 0));
+    const t = $('tFarmers'), tr = t.insertRow();
+    tr.style.fontWeight = '700'; tr.style.background = '#e3efe7'; tr.style.borderTop = '2px solid #1e5c3f';
+    const vals = ['KABUUAN', rows.length + ' farmer' + (b ? ' (' + b + ')' : ' (LAHAT)'), '', T.breeder, T.fattener, T.native, T.total, T.balance, '', T.moved];
+    vals.forEach(v => { tr.insertCell().textContent = v; });
+  }
 }
 
 
